@@ -15,3 +15,32 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: pytest
+  
+  deploy:
+    needs: testes
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      SSH_KEY: ${{ secrets.SSH_KEY }}
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keygen -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      - name: Enviar código
+        run: |
+          rsync -az --delete --exclude '.git' --exclude '.venv' \
+          -e "ssh -i ~/.ssh/id_deploy" \
+          ./ "$SSH_USER@$SSH_HOST:~/app/"
+
+      - name: Instalar e reiniciar
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
+          "cd ~/app && .venv/bin/pip install -r requirements.txt && sudo systemctl restart esteira"
